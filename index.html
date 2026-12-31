@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CAT SKD CPNS 2026/2027 — Aplikasi Simulasi &amp; Bank Soal</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="./css/tailwind.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
     body {
@@ -671,7 +671,7 @@
         <div class="bg-white rounded-2xl border p-5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <h3 class="text-base font-bold">Pembahasan &amp; Evaluasi Soal</h3>
-            <div class="flex flex-wrap gap-1.5">
+            <div class="flex flex-wrap gap-1.5 items-center">
               <button data-filter="ALL" class="review-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-700 text-white">Semua</button>
               <button data-filter="WRONG" class="review-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Salah / Belum Optimal</button>
               <button data-filter="EMPTY" class="review-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Kosong</button>
@@ -680,7 +680,20 @@
               <button data-filter="TKP" class="review-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">TKP</button>
             </div>
           </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-slate-500">
+            <span id="review-count-info"></span>
+            <label class="flex items-center gap-1.5">
+              <span>Tampilkan:</span>
+              <select id="review-page-size" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white font-medium text-slate-700">
+                <option value="10" selected>10 / hal</option>
+                <option value="20">20 / hal</option>
+                <option value="50">50 / hal</option>
+                <option value="ALL">Semua</option>
+              </select>
+            </label>
+          </div>
           <div id="review-list" class="space-y-4"></div>
+          <div id="review-pagination" class="hidden mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-3"></div>
         </div>
       </section>
     </main>
@@ -753,6 +766,7 @@
       auth: { token: "", user: null, demoMode: false, usersList: [], paymentsList: [] },
       exam: { active: false, mode: "full", participantName: "Peserta CPNS", questions: [], answers: {}, flags: {}, currentIndex: 0, durationSeconds: 6000, remainingSeconds: 6000, timerId: null, pgPreset: "umum", instantFeedback: false },
       bankPage: 1, bankPageSize: 30, studyPage: 1, studyPageSize: 20,
+      reviewPage: 1, reviewPageSize: 10,
       lastResult: null, reviewFilter: "ALL", charts: { dashBank: null, dashTrend: null, score: null }, confirmCallback: null
     };
 
@@ -1101,7 +1115,13 @@
         const dt = new Date(h.finishedAt), dStr = isNaN(dt.getTime()) ? h.finishedAt : dt.toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
         return `<tr class="hover:bg-slate-50"><td class="px-4 py-3">${escapeHtml(dStr)}</td><td class="px-4 py-3">${h.mode === "full" ? "CAT Penuh" : "Latihan"} (${h.totalQuestions})</td><td class="px-4 py-3 text-center font-semibold text-blue-800">${h.scores.TWK}</td><td class="px-4 py-3 text-center font-semibold text-indigo-800">${h.scores.TIU}</td><td class="px-4 py-3 text-center font-semibold text-emerald-800">${h.scores.TKP}</td><td class="px-4 py-3 text-center font-bold">${h.totalScore}</td><td class="px-4 py-3 text-center">${h.passedAll ? `<span class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">LULUS PG</span>` : `<span class="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">BELUM</span>`}</td><td class="px-4 py-3 text-right space-x-2"><button type="button" data-h-view="${idx}" class="text-blue-700 font-semibold">Detail</button><button type="button" data-h-del="${idx}" class="text-rose-600">Hapus</button></td></tr>`;
       }).join("");
-      tbody.querySelectorAll("[data-h-view]").forEach(btn => btn.addEventListener("click", () => { state.lastResult = state.history[parseInt(btn.getAttribute("data-h-view"), 10)]; state.reviewFilter = "ALL"; doNavigate("result"); renderResults(); }));
+      tbody.querySelectorAll("[data-h-view]").forEach(btn => btn.addEventListener("click", () => {
+        state.lastResult = state.history[parseInt(btn.getAttribute("data-h-view"), 10)];
+        state.reviewFilter = "ALL";
+        state.reviewPage = 1;
+        doNavigate("result");
+        renderResults();
+      }));
       tbody.querySelectorAll("[data-h-del]").forEach(btn => btn.addEventListener("click", () => { state.history.splice(parseInt(btn.getAttribute("data-h-del"), 10), 1); persistHistory(); renderHistoryView(); }));
     }
 
@@ -1312,7 +1332,14 @@
       const passTWK = pg.twk === null || scores.TWK >= pg.twk, passTIU = pg.tiu === null || scores.TIU >= pg.tiu, passTKP = pg.tkp === null || scores.TKP >= pg.tkp, passTotal = totalScore >= pg.total;
       const result = { participantName: state.exam.participantName, mode: state.exam.mode, pgPreset: state.exam.pgPreset, pg, totalQuestions: qs.length, finishedAt: new Date().toISOString(), timeUsedSeconds: state.exam.durationSeconds - state.exam.remainingSeconds, scores, maxScores, totalScore, totalMax, passTWK, passTIU, passTKP, passTotal, passedAll: passTWK && passTIU && passTKP && passTotal, subcategories: Object.values(subMap), details };
       state.lastResult = result; state.history.unshift(result); persistHistory(); if (state.settings.gsheetAutoSave !== false) pushHistoryToSheet(result);
-      syncGlobalCounters(); state.reviewFilter = "ALL"; doNavigate("result"); renderResults();
+      syncGlobalCounters();
+      state.reviewFilter = "ALL";
+      state.reviewPage = 1;
+      document.querySelectorAll(".review-filter-btn").forEach(b => {
+        const isAllBtn = b.getAttribute("data-filter") === "ALL";
+        b.className = `review-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold ${isAllBtn ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-700"}`;
+      });
+      doNavigate("result"); renderResults();
     }
     function renderResults() {
       const r = state.lastResult; if (!r) return;
@@ -1331,13 +1358,44 @@
       document.getElementById("subcat-result-body").innerHTML = r.subcategories.map(s => `<tr><td class="px-3 py-2 font-bold">${escapeHtml(s.kategori)}</td><td class="px-3 py-2">${escapeHtml(s.subkategori)}</td><td class="px-3 py-2 text-center">${s.total}</td><td class="px-3 py-2 text-center font-semibold">${s.score}/${s.maxScore}</td></tr>`).join("");
       renderReviewList();
     }
+    function renderReviewPagination(totalItems, totalPages, startIdx, endIdx) {
+      const pagEl = document.getElementById("review-pagination"); if (!pagEl) return;
+      if (totalItems === 0 || totalPages <= 1) { pagEl.classList.add("hidden"); pagEl.innerHTML = ""; return; }
+      const cur = state.reviewPage; pagEl.classList.remove("hidden");
+      pagEl.innerHTML = `<div class="text-xs text-slate-500">Menampilkan <span class="font-semibold">${startIdx + 1}–${endIdx}</span> dari <span class="font-semibold">${totalItems}</span> · Hal ${cur}/${totalPages}</div><div class="flex items-center gap-1.5 flex-wrap"><button type="button" data-review-page="${cur - 1}" ${cur <= 1 ? "disabled" : ""} class="px-3 py-1.5 rounded-xl border bg-white disabled:opacity-40 text-xs font-semibold">← Prev</button>${getPageNumbers(cur, totalPages).map(p => p === "..." ? `<span class="px-2 text-xs text-slate-400">…</span>` : `<button type="button" data-review-page="${p}" class="min-w-[34px] h-8 px-2.5 rounded-xl text-xs font-semibold border ${p === cur ? "bg-blue-700 text-white border-blue-700" : "bg-white text-slate-700"}">${p}</button>`).join("")}<button type="button" data-review-page="${cur + 1}" ${cur >= totalPages ? "disabled" : ""} class="px-3 py-1.5 rounded-xl border bg-white disabled:opacity-40 text-xs font-semibold">Next →</button></div>`;
+      pagEl.querySelectorAll("[data-review-page]").forEach(btn => btn.addEventListener("click", () => {
+        const t = parseInt(btn.getAttribute("data-review-page"), 10);
+        if (!isNaN(t) && t >= 1 && t <= totalPages && t !== state.reviewPage) {
+          state.reviewPage = t;
+          renderReviewList();
+          document.getElementById("review-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }));
+    }
     function renderReviewList() {
       const r = state.lastResult; if (!r) return;
       const list = (r.details || []).filter(d => state.reviewFilter === "ALL" ? true : state.reviewFilter === "WRONG" ? (d.userAnswer !== null && d.earned < 5) : state.reviewFilter === "EMPTY" ? d.userAnswer === null : d.question.kategori === state.reviewFilter);
-      document.getElementById("review-list").innerHTML = list.length ? list.map(d => {
+      const psVal = document.getElementById("review-page-size")?.value || "10";
+      const isAll = psVal === "ALL";
+      const totalItems = list.length;
+      const pageSize = isAll ? Math.max(1, totalItems) : (parseInt(psVal, 10) || 10);
+      state.reviewPageSize = isAll ? "ALL" : pageSize;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      if (state.reviewPage > totalPages) state.reviewPage = totalPages;
+      if (state.reviewPage < 1) state.reviewPage = 1;
+      const startIdx = isAll ? 0 : (state.reviewPage - 1) * pageSize;
+      const endIdx = isAll ? totalItems : Math.min(totalItems, startIdx + pageSize);
+      const slice = list.slice(startIdx, endIdx);
+
+      const infoEl = document.getElementById("review-count-info");
+      if (infoEl) infoEl.textContent = totalItems ? `Menampilkan ${startIdx + 1}–${endIdx} dari ${totalItems} soal` : "0 soal";
+
+      document.getElementById("review-list").innerHTML = slice.length ? slice.map(d => {
         const q = d.question, safeImg = sanitizeImageUrl(q.gambarUrl);
         return `<div class="border rounded-2xl p-4 bg-slate-50/40 space-y-2"><div class="flex justify-between text-xs"><span class="font-mono font-bold text-slate-500">${escapeHtml(q.id)} · ${escapeHtml(q.kategori)}</span><span class="font-bold">Skor ${d.earned}</span></div><p class="text-sm font-medium">${escapeHtml(q.pertanyaan)}</p>${safeImg ? `<img src="${escapeHtml(safeImg)}" class="max-h-48 rounded-xl border">` : ""}<div class="p-3 rounded-xl bg-blue-50 text-xs"><strong>Kunci:</strong> ${escapeHtml(q.kunciJawabanId)} · <strong>Pembahasan:</strong> ${escapeHtml(q.pembahasan)}</div></div>`;
       }).join("") : `<div class="text-center py-8 text-sm text-slate-400">Tidak ada soal pada filter ini.</div>`;
+
+      renderReviewPagination(totalItems, totalPages, startIdx, endIdx);
     }
 
     document.addEventListener("DOMContentLoaded", () => {
@@ -1550,7 +1608,19 @@
 
       document.getElementById("export-result-btn").addEventListener("click", () => { if (state.lastResult) downloadJson(state.lastResult, `hasil_skd_${Date.now()}.json`); });
       document.getElementById("result-back-btn").addEventListener("click", () => doNavigate("dashboard"));
-      document.querySelectorAll(".review-filter-btn").forEach(btn => btn.addEventListener("click", () => { state.reviewFilter = btn.getAttribute("data-filter"); renderReviewList(); }));
+      document.querySelectorAll(".review-filter-btn").forEach(btn => btn.addEventListener("click", () => {
+        state.reviewFilter = btn.getAttribute("data-filter");
+        state.reviewPage = 1;
+        document.querySelectorAll(".review-filter-btn").forEach(b => {
+          const active = b === btn;
+          b.className = `review-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold ${active ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-700"}`;
+        });
+        renderReviewList();
+      }));
+      document.getElementById("review-page-size")?.addEventListener("change", () => {
+        state.reviewPage = 1;
+        renderReviewList();
+      });
       document.getElementById("export-history-btn").addEventListener("click", () => downloadJson(state.history, `histori_skd_${Date.now()}.json`));
       document.getElementById("clear-history-btn").addEventListener("click", () => openConfirm({ title: "Hapus Semua Histori?", message: "Seluruh riwayat skor akan dihapus.", okLabel: "Hapus", onConfirm: () => { state.history = []; persistHistory(); renderHistoryView(); } }));
 
